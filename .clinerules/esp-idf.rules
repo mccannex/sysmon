@@ -1,0 +1,32 @@
+# ESP-IDF Workspace Rules
+
+## ESP-IDF Command Usage
+
+ESP-IDF commands like `idf.py`, `esptool.py`, etc. must be run through the `esp_idf_shell.bat` script to properly set up the environment.
+
+### Correct Usage:
+```bash
+esp_idf_shell.bat idf.py build
+esp_idf_shell.bat idf.py flash
+esp_idf_shell.bat idf.py monitor
+```
+
+### Why this is necessary:
+1. The `esp_idf_shell.bat` script sets up required environment variables
+2. It configures the correct Python environment
+3. It establishes proper PATH settings for ESP-IDF tools
+4. It creates DOSKEY macros for ESP-IDF commands
+
+### Common Commands:
+- Build: `esp_idf_shell.bat idf.py build`
+- Flash: `esp_idf_shell.bat idf.py flash`
+- Monitor: `esp_idf_shell.bat idf.py monitor`
+- Full build & flash: `esp_idf_shell.bat idf.py build flash monitor`
+
+### Error Prevention:
+Running ESP-IDF commands directly (e.g., `idf.py build`) will result in:
+```
+'idf.py' is not recognized as an internal or external command
+```
+
+Always use `esp_idf_shell.bat` as a prefix to ESP-IDF commands.
