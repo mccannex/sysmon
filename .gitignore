@@ -31,12 +31,3 @@ __pycache__/
 # Environment files
 .env
 *.env
-
-# Documentation images (tracked)
-!docImages/
-
-# Custom rules directory (tracked)
-!.clinerules/
-
-# SDK configuration defaults (usually tracked)
-!sdkconfig.defaults

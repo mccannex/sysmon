@@ -7,15 +7,6 @@ Starts a FreeRTOS task to print "Hello World".
 
 (See the README.md file in the upper level 'examples' directory for more information about examples.)
 
-## How to use example
-
-Follow detailed instructions provided specifically for this example.
-
-Select the instructions depending on Espressif chip installed on your development board:
-
-- [ESP32 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/stable/get-started/index.html)
-- [ESP32-S2 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/get-started/index.html)
-
 ## Example folder contents
 
 The project **hello_world** contains one source file in C language [hello_world_main.c](main/hello_world_main.c). The file is located in folder [main](main).
@@ -53,7 +44,9 @@ We will get back to you as soon as possible.
 
 ## VSCode Setup
 
-We're not using the ESP-IDF VSCode extension so we can customize things to our liking.
+### Install ESP-IDF (not the vscode extension)
+
+This will create the commandline to put in the VSCode terminal and can be used with LLM agents via the `esp_idf_shell.bat`
 
 ### Adding an ESP-IDF Terminal Profile
 
@@ -82,3 +75,12 @@ Then you would add a `.vscode/settings.json` file in the repo with the following
 Then you should see something like this:
 
 ![image](docImages/ESP-IDF-Terminal.png)
+
+### Install ESP-IDF VSCode extension
+
+You should still install the extension since it will fix some include paths to make editing easier.
+Be sure to use a different IDF_TOOLS directory since they won't match what you already installed. We won't use these.
+It's best not to use this to build since the build cache will get out of sync and you'll have to use `idf.py fullclean` to build again.
+After installation, use the command
+`Set Espressif Device Target (IDF_TARGET)` to set your esp device type.
+Then run the cmd `Advanced`->`Add .vscode subdirectory files` (it will merge with your `settings.json`) to create the files that allow Vscode to find the ESP includes.

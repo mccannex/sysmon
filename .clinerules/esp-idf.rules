@@ -30,3 +30,19 @@ Running ESP-IDF commands directly (e.g., `idf.py build`) will result in:
 ```
 
 Always use `esp_idf_shell.bat` as a prefix to ESP-IDF commands.
+
+## Interactive Commands to Avoid
+
+### Menuconfig
+Do not run `idf.py menuconfig` or `esp_idf_shell.bat idf.py menuconfig` as these commands are interactive and require user input through a terminal-based menu interface.
+
+### Why avoid menuconfig:
+1. The menuconfig interface requires interactive navigation with arrow keys, enter, and other inputs
+2. As an AI assistant, I cannot interact with or navigate the menuconfig interface
+3. Running menuconfig will cause the command to hang waiting for user input
+4. Configuration changes should be made by directly editing `sdkconfig` or `sdkconfig.defaults` files
+
+### Alternative approaches:
+- Edit `sdkconfig` or `sdkconfig.defaults` directly with desired CONFIG_xxx=y settings
+- Use `idf.py save-defconfig` to save current configuration to defaults
+- Use `idf.py reconfigure` to apply configuration changes
