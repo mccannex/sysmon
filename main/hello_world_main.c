@@ -90,7 +90,7 @@ static void demo_lcd_display(void)
     printf("Running LCD display demo...\n");
 
     // Clear screen with red color
-    uint16_t *buffer = heap_caps_malloc(160 * 80 * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+    uint16_t *buffer = heap_caps_malloc(160 * 80 * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
     if (buffer == NULL)
     {
         printf("Failed to allocate buffer from PSRAM!\n");
