@@ -26,7 +26,7 @@ static void init_lcd_display(void)
     // I80 bus configuration for LilyGo T-Display S3 (8-bit parallel)
     esp_lcd_i80_bus_handle_t i80_bus = NULL;
     esp_lcd_i80_bus_config_t bus_config = {
-        .dc_gpio_num = GPIO_NUM_6,  // Data/Command pin
+        .dc_gpio_num = GPIO_NUM_15, // Data/Command pin
         .wr_gpio_num = GPIO_NUM_18, // Write clock pin
         .data_gpio_nums = {
             GPIO_NUM_7,  // D0
@@ -48,7 +48,7 @@ static void init_lcd_display(void)
     // LCD panel IO configuration
     esp_lcd_panel_io_handle_t io_handle = NULL;
     esp_lcd_panel_io_i80_config_t io_config = {
-        .cs_gpio_num = GPIO_NUM_15,  // Chip select
+        .cs_gpio_num = GPIO_NUM_6,   // Chip select (moved to GPIO6 per schematic)
         .pclk_hz = 20 * 1000 * 1000, // 20 MHz (slower for parallel)
         .trans_queue_depth = 10,
         .dc_levels = {
