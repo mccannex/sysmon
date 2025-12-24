@@ -1,0 +1,42 @@
+# ESP-IDF build files
+build/
+sdkconfig
+
+# Visual Studio Code
+.vscode/
+
+# IDE specific files
+.idea/
+*.swp
+*.swo
+
+# Binary files
+*.bin
+*.elf
+*.map
+
+# Configuration files that are generated
+config.env
+kconfig_menus.json
+
+# Log files
+*.log
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment files
+.env
+*.env
+
+# Documentation images (if they are generated)
+docImages/
+
+# Custom rules directory
+.clinerules/
+
+# SDK configuration defaults (usually tracked)
+!sdkconfig.defaults
