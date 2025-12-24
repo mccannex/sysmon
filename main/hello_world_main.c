@@ -13,7 +13,7 @@
 #include "esp_lcd_st7735.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
-#include "driver/spi_master.h"
+#include "esp_lcd_panel_io_interface.h"
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 
@@ -23,44 +23,45 @@ static void init_lcd_display(void)
 {
     printf("Initializing LCD display...\n");
 
-    // SPI bus configuration for LilyGo T-Display S3
-    spi_bus_config_t buscfg = {
-        .sclk_io_num = GPIO_NUM_18, // SPI CLK
-        .mosi_io_num = GPIO_NUM_16, // SPI MOSI
-        .miso_io_num = GPIO_NUM_NC, // Not used for LCD
-        .quadwp_io_num = GPIO_NUM_NC,
-        .quadhd_io_num = GPIO_NUM_NC,
-        .max_transfer_sz = 320 * 240 * sizeof(uint16_t),
+    // I80 bus configuration for LilyGo T-Display S3 (8-bit parallel)
+    esp_lcd_i80_bus_handle_t i80_bus = NULL;
+    esp_lcd_i80_bus_config_t bus_config = {
+        .dc_gpio_num = GPIO_NUM_6,  // Data/Command pin
+        .wr_gpio_num = GPIO_NUM_18, // Write clock pin
+        .data_gpio_nums = {
+            GPIO_NUM_7,  // D0
+            GPIO_NUM_8,  // D1
+            GPIO_NUM_9,  // D2
+            GPIO_NUM_10, // D3
+            GPIO_NUM_11, // D4
+            GPIO_NUM_12, // D5
+            GPIO_NUM_13, // D6
+            GPIO_NUM_14, // D7
+        },
+        .bus_width = 8,
+        .max_transfer_bytes = 320 * 240 * sizeof(uint16_t),
+        .psram_trans_align = 64,
+        .sram_trans_align = 4,
     };
-
-    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
-
-    // SPI device configuration
-    spi_device_interface_config_t devcfg = {
-        .clock_speed_hz = 40 * 1000 * 1000, // 40 MHz
-        .mode = 0,
-        .spics_io_num = GPIO_NUM_15, // SPI CS
-        .queue_size = 7,
-        .pre_cb = NULL,
-        .post_cb = NULL,
-    };
-
-    spi_device_handle_t spi_handle;
-    ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &spi_handle));
+    ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&bus_config, &i80_bus));
 
     // LCD panel IO configuration
     esp_lcd_panel_io_handle_t io_handle = NULL;
-    esp_lcd_panel_io_spi_config_t io_config = {
-        .dc_gpio_num = GPIO_NUM_6,  // Data/Command pin
-        .cs_gpio_num = GPIO_NUM_15, // Chip select
-        .pclk_hz = 40 * 1000 * 1000,
-        .lcd_cmd_bits = 8,
-        .lcd_param_bits = 8,
-        .spi_mode = 0,
+    esp_lcd_panel_io_i80_config_t io_config = {
+        .cs_gpio_num = GPIO_NUM_15,  // Chip select
+        .pclk_hz = 20 * 1000 * 1000, // 20 MHz (slower for parallel)
         .trans_queue_depth = 10,
+        .dc_levels = {
+            .dc_idle_level = 0,
+            .dc_cmd_level = 0,
+            .dc_dummy_level = 0,
+            .dc_data_level = 1,
+        },
+        .flags = {
+            .swap_color_bytes = 0,
+        },
     };
-
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)spi_handle, &io_config, &io_handle));
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i80(i80_bus, &io_config, &io_handle));
 
     // LCD panel configuration
     esp_lcd_panel_dev_config_t panel_config = {
