@@ -17,25 +17,7 @@
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
 #include "lv_demos.h"
-
-// Define pins directly since CONFIG_LILYGO_T_DISPLAY_S3 is not recognized by ESP-IDF
-#define BOARD_POWERON (gpio_num_t)(15)
-#define BOARD_TFT_BL (38)
-#define BOARD_TFT_DATA0 (39)
-#define BOARD_TFT_DATA1 (40)
-#define BOARD_TFT_DATA2 (41)
-#define BOARD_TFT_DATA3 (42)
-#define BOARD_TFT_DATA4 (45)
-#define BOARD_TFT_DATA5 (46)
-#define BOARD_TFT_DATA6 (47)
-#define BOARD_TFT_DATA7 (48)
-#define BOARD_TFT_RST (5)
-#define BOARD_TFT_CS (6)
-#define BOARD_TFT_DC (7)
-#define BOARD_TFT_WR (8)
-#define BOARD_TFT_RD (9)
-#define AMOLED_WIDTH (170)
-#define AMOLED_HEIGHT (320)
+#include "startup_tests.h"
 
 #define EXAMPLE_LCD_PIXEL_CLOCK_HZ (10 * 1000 * 1000)
 
@@ -113,7 +95,7 @@ static void init_lcd_display(void)
         .cs_gpio_num = BOARD_TFT_CS,
         .pclk_hz = EXAMPLE_LCD_PIXEL_CLOCK_HZ,
         .trans_queue_depth = 10,
-        .on_color_trans_done = display_notify_lvgl_flush_ready,
+        .on_color_trans_done = NULL, // lvgl_port handles this callback
         .user_ctx = NULL,
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
@@ -234,6 +216,8 @@ static void lvgl_demo(void)
 void app_main(void)
 {
     printf("Hello world!\n");
+
+    run_startup_tests();
 
     // Initialize LCD display
     init_lcd_display();

@@ -1,7 +1,5 @@
 #define BOARD_NONE_PIN (-1)
 
-#if CONFIG_LILYGO_T_DISPLAY_S3
-
 #define BOARD_POWERON (gpio_num_t)(15)
 
 #define BOARD_TFT_BL (38)
@@ -30,5 +28,3 @@
 #define DISPLAY_BUFFER_SIZE (AMOLED_WIDTH * 100)
 
 #define DISPLAY_FULLRESH false
-
-#endif
