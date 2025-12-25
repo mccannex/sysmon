@@ -20,6 +20,9 @@ void app_main(void)
     // Initialize LCD display
     init_display();
 
+    // Start FPS monitoring
+    fps_monitor_start();
+
     // Create LVGL demo
     // lv_demo_widgets();
 
@@ -30,6 +33,7 @@ void app_main(void)
     {
         vTaskDelay(pdMS_TO_TICKS(1000));
         print_memory_info();
+        print_fps_info();
         printf("LVGL demo running...\n");
     }
 }

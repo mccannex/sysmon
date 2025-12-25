@@ -11,6 +11,41 @@
 #include "product_pins.h"
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
+#include "diagnostic.h"
+
+// FPS monitoring variables
+static uint32_t fps_frame_count = 0;
+static uint32_t fps_time_sum = 0;
+static bool fps_monitoring = false;
+
+// FPS display variables
+static lv_obj_t *fps_label = NULL;
+static lv_timer_t *fps_update_timer = NULL;
+
+// Forward declarations for FPS functions
+uint32_t fps_monitor_get_fps(void);
+
+// FPS display update callback
+static void fps_update_cb(lv_timer_t *timer)
+{
+  if (fps_label != NULL)
+  {
+    uint32_t fps = fps_monitor_get_fps();
+    char buf[32];
+    lv_snprintf(buf, sizeof(buf), "FPS: %lu", fps);
+    lv_label_set_text(fps_label, buf);
+  }
+}
+
+// FPS monitor callback - based on LVGL benchmark implementation
+static void fps_monitor_cb(lv_disp_drv_t *drv, uint32_t time, uint32_t px)
+{
+  if (fps_monitoring)
+  {
+    fps_frame_count++;
+    fps_time_sum += time;
+  }
+}
 
 #define EXAMPLE_LCD_PIXEL_CLOCK_HZ (10 * 1000 * 1000)
 
@@ -174,6 +209,9 @@ static void init_lvgl_display(void)
     return;
   }
 
+  // Set up FPS monitoring callback on the display driver
+  disp->driver->monitor_cb = fps_monitor_cb;
+
   printf("LVGL initialized successfully!\n");
 }
 
@@ -206,4 +244,45 @@ void lvgl_demo(void)
   lv_obj_t *counter_label = lv_label_create(lv_scr_act());
   lv_label_set_text(counter_label, "Counter: 0");
   lv_obj_set_pos(counter_label, 10, 200); // Further down on the 320-pixel tall display
+
+  /* Create FPS display label */
+  fps_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(fps_label, "FPS: 0");
+  lv_obj_set_pos(fps_label, 10, 240); // Position below other labels
+
+  /* Start FPS display update timer (update every 500ms) */
+  fps_update_timer = lv_timer_create(fps_update_cb, 500, NULL);
+}
+
+/* FPS monitoring functions */
+
+// Start FPS monitoring
+void fps_monitor_start(void)
+{
+  fps_frame_count = 0;
+  fps_time_sum = 0;
+  fps_monitoring = true;
+}
+
+// Stop FPS monitoring
+void fps_monitor_stop(void)
+{
+  fps_monitoring = false;
+}
+
+// Get current FPS - based on LVGL benchmark calculation: fps = (1000 * frames) / total_ms
+uint32_t fps_monitor_get_fps(void)
+{
+  if (fps_time_sum == 0)
+  {
+    return 0; // Avoid division by zero
+  }
+  return (1000UL * fps_frame_count) / fps_time_sum;
+}
+
+// Reset FPS counters
+void fps_monitor_reset(void)
+{
+  fps_frame_count = 0;
+  fps_time_sum = 0;
 }

@@ -7,6 +7,7 @@ extern "C"
 #endif
 
   void print_memory_info(void);
+  void print_fps_info(void);
 
 #ifdef __cplusplus
 }
