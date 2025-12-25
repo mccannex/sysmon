@@ -14,8 +14,9 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "product_pins.h"
+#include "esp_lvgl_port.h"
 #include "lvgl.h"
-#include "esp_timer.h"
+#include "lv_demos.h"
 
 // Define pins directly since CONFIG_LILYGO_T_DISPLAY_S3 is not recognized by ESP-IDF
 #define BOARD_POWERON (gpio_num_t)(15)
@@ -139,8 +140,8 @@ static void init_lcd_display(void)
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_handle, true));
     // ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_handle, true)); // Removed rotation
-    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle, false, false)); // Adjusted mirroring
-    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel_handle, 35, 0));       // Add x_gap to shift coordinates right
+    // ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle, false, false)); // Default: no mirroring
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel_handle, 35, 0)); // Add x_gap to shift coordinates right
 
     // Send initialization commands
     for (uint8_t i = 0; i < (sizeof(lcd_st7789v) / sizeof(lcd_cmd_t)); i++)
@@ -162,61 +163,46 @@ static void init_lcd_display(void)
     printf("LCD display initialized successfully!\n");
 }
 
-/* LVGL display flush callback */
-static void lvgl_display_flush(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *color_p)
-{
-    uint32_t width = area->x2 - area->x1 + 1;
-    uint32_t height = area->y2 - area->y1 + 1;
-
-    esp_lcd_panel_draw_bitmap(
-        panel_handle,
-        area->x1,
-        area->y1,
-        area->x1 + width,
-        area->y1 + height,
-        (void *)color_p);
-
-    /* IMPORTANT!!! */
-    lv_disp_flush_ready(disp_drv);
-}
-
-/* LVGL update callback - handles both tick and timer processing */
-static void lvgl_update(void *arg)
-{
-    lv_tick_inc(10);    // Increment LVGL tick by 10ms
-    lv_timer_handler(); // Handle LVGL timers and tasks
-}
-
-/* Initialize LVGL */
+/* Initialize LVGL with esp_lvgl_port */
 static void init_lvgl_display(void)
 {
-    printf("Initializing LVGL...\n");
+    printf("Initializing LVGL with esp_lvgl_port...\n");
 
-    /* Initialize LVGL */
-    lv_init();
+    /* LVGL port initialization */
+    static lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    lvgl_cfg.task_priority = 4;    // Set task priority
+    lvgl_cfg.task_stack = 6144;    // Set task stack size
+    lvgl_cfg.task_affinity = -1;   // No core affinity
+    lvgl_cfg.timer_period_ms = 10; // 10ms timer period
 
-    /* Create a display buffer - large enough for full screen refresh */
-    static lv_disp_draw_buf_t disp_buf;
-    static lv_color_t buf1[AMOLED_WIDTH * AMOLED_HEIGHT]; // Full screen buffer (170x320)
-    lv_disp_draw_buf_init(&disp_buf, buf1, NULL, AMOLED_WIDTH * AMOLED_HEIGHT);
+    ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
 
-    /* Register display driver */
-    static lv_disp_drv_t disp_drv;
-    lv_disp_drv_init(&disp_drv);
-    // No rotation - physical display is 170x320 pixels
-    disp_drv.hor_res = AMOLED_WIDTH;  // 170 pixels wide
-    disp_drv.ver_res = AMOLED_HEIGHT; // 320 pixels tall
-    disp_drv.flush_cb = lvgl_display_flush;
-    disp_drv.draw_buf = &disp_buf;
-    lv_disp_drv_register(&disp_drv);
+    /* Add display to LVGL */
+    const lvgl_port_display_cfg_t disp_cfg = {
+        .io_handle = io_handle,
+        .panel_handle = panel_handle,
+        .buffer_size = AMOLED_WIDTH * 32, // 32 lines buffer
+        .double_buffer = false,           // Single buffer for memory efficiency
+        .hres = AMOLED_WIDTH,
+        .vres = AMOLED_HEIGHT,
+        .monochrome = false,
+        .rotation = {
+            .swap_xy = false,
+            .mirror_x = false,
+            .mirror_y = false,
+        },
+        .flags = {
+            .buff_dma = true,
+            .buff_spiram = false,
+            .sw_rotate = false,
+        }};
 
-    /* Create a 10ms timer for LVGL updates */
-    const esp_timer_create_args_t lvgl_timer_args = {
-        .callback = lvgl_update,
-        .name = "lvgl_update"};
-    esp_timer_handle_t lvgl_timer;
-    ESP_ERROR_CHECK(esp_timer_create(&lvgl_timer_args, &lvgl_timer));
-    ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_timer, 10000)); // 10ms
+    lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
+    if (disp == NULL)
+    {
+        ESP_LOGE(TAG, "Failed to add display to LVGL");
+        return;
+    }
 
     printf("LVGL initialized successfully!\n");
 }
@@ -256,6 +242,8 @@ void app_main(void)
     init_lvgl_display();
 
     // Create LVGL demo
+    // lv_demo_widgets();
+
     lvgl_demo();
 
     // Keep the app running
