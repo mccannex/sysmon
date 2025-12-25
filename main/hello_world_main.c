@@ -14,6 +14,8 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "product_pins.h"
+#include "lvgl.h"
+#include "esp_timer.h"
 
 // Define pins directly since CONFIG_LILYGO_T_DISPLAY_S3 is not recognized by ESP-IDF
 #define BOARD_POWERON (gpio_num_t)(15)
@@ -66,6 +68,8 @@ lcd_cmd_t lcd_st7789v[] = {
     {0xD0, {0XA7}, 1},
     {0xD0, {0XA4, 0XA1}, 2},
     {0xD6, {0XA1}, 1},
+    {0x2A, {0X00, 0X23, 0X00, 0XCC}, 4}, // Column Address Set: 35 to 204 (170 pixels, accounting for ST7789V offset)
+    {0x2B, {0X00, 0X00, 0X01, 0X3F}, 4}, // Row Address Set: 0 to 319 (320 pixels)
     {0xE0, {0XF0, 0X05, 0X0A, 0X06, 0X06, 0X03, 0X2B, 0X32, 0X43, 0X36, 0X11, 0X10, 0X2B, 0X32}, 14},
     {0xE1, {0XF0, 0X08, 0X0C, 0X0B, 0X09, 0X24, 0X2B, 0X22, 0X43, 0X38, 0X15, 0X16, 0X2F, 0X37}, 14},
 };
@@ -98,7 +102,7 @@ static void init_lcd_display(void)
             BOARD_TFT_DATA7,
         },
         .bus_width = 8,
-        .max_transfer_bytes = AMOLED_WIDTH * 100 * sizeof(uint16_t),
+        .max_transfer_bytes = AMOLED_HEIGHT * AMOLED_WIDTH * sizeof(uint16_t), // Full screen capacity
         .psram_trans_align = 64,
         .sram_trans_align = 4};
     ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&bus_config, &i80_bus));
@@ -134,9 +138,9 @@ static void init_lcd_display(void)
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_handle, true));
-    ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_handle, true));
-    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle, false, true));
-    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel_handle, 0, 35));
+    // ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_handle, true)); // Removed rotation
+    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle, false, false)); // Adjusted mirroring
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel_handle, 35, 0));       // Add x_gap to shift coordinates right
 
     // Send initialization commands
     for (uint8_t i = 0; i < (sizeof(lcd_st7789v) / sizeof(lcd_cmd_t)); i++)
@@ -158,6 +162,89 @@ static void init_lcd_display(void)
     printf("LCD display initialized successfully!\n");
 }
 
+/* LVGL display flush callback */
+static void lvgl_display_flush(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *color_p)
+{
+    uint32_t width = area->x2 - area->x1 + 1;
+    uint32_t height = area->y2 - area->y1 + 1;
+
+    esp_lcd_panel_draw_bitmap(
+        panel_handle,
+        area->x1,
+        area->y1,
+        area->x1 + width,
+        area->y1 + height,
+        (void *)color_p);
+
+    /* IMPORTANT!!! */
+    lv_disp_flush_ready(disp_drv);
+}
+
+/* LVGL update callback - handles both tick and timer processing */
+static void lvgl_update(void *arg)
+{
+    lv_tick_inc(10);    // Increment LVGL tick by 10ms
+    lv_timer_handler(); // Handle LVGL timers and tasks
+}
+
+/* Initialize LVGL */
+static void init_lvgl_display(void)
+{
+    printf("Initializing LVGL...\n");
+
+    /* Initialize LVGL */
+    lv_init();
+
+    /* Create a display buffer - large enough for full screen refresh */
+    static lv_disp_draw_buf_t disp_buf;
+    static lv_color_t buf1[AMOLED_WIDTH * AMOLED_HEIGHT]; // Full screen buffer (170x320)
+    lv_disp_draw_buf_init(&disp_buf, buf1, NULL, AMOLED_WIDTH * AMOLED_HEIGHT);
+
+    /* Register display driver */
+    static lv_disp_drv_t disp_drv;
+    lv_disp_drv_init(&disp_drv);
+    // No rotation - physical display is 170x320 pixels
+    disp_drv.hor_res = AMOLED_WIDTH;  // 170 pixels wide
+    disp_drv.ver_res = AMOLED_HEIGHT; // 320 pixels tall
+    disp_drv.flush_cb = lvgl_display_flush;
+    disp_drv.draw_buf = &disp_buf;
+    lv_disp_drv_register(&disp_drv);
+
+    /* Create a 10ms timer for LVGL updates */
+    const esp_timer_create_args_t lvgl_timer_args = {
+        .callback = lvgl_update,
+        .name = "lvgl_update"};
+    esp_timer_handle_t lvgl_timer;
+    ESP_ERROR_CHECK(esp_timer_create(&lvgl_timer_args, &lvgl_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_timer, 10000)); // 10ms
+
+    printf("LVGL initialized successfully!\n");
+}
+
+/* Simple LVGL demo */
+static void lvgl_demo(void)
+{
+    /* Create a button - centered horizontally in the 170-pixel wide display */
+    lv_obj_t *btn = lv_btn_create(lv_scr_act());
+    lv_obj_set_pos(btn, 25, 80); // (170-120)/2 = 25px from left edge
+    lv_obj_set_size(btn, 120, 50);
+
+    /* Create a label on the button */
+    lv_obj_t *label = lv_label_create(btn);
+    lv_label_set_text(label, "Hello LVGL!");
+    lv_obj_center(label);
+
+    /* Create another label - positioned below button */
+    lv_obj_t *info_label = lv_label_create(lv_scr_act());
+    lv_label_set_text(info_label, "ESP32-S3 + LilyGo T-Display");
+    lv_obj_set_pos(info_label, 10, 160); // Centered horizontally, below button
+
+    /* Create a counter label - positioned lower on the tall display */
+    lv_obj_t *counter_label = lv_label_create(lv_scr_act());
+    lv_label_set_text(counter_label, "Counter: 0");
+    lv_obj_set_pos(counter_label, 10, 200); // Further down on the 320-pixel tall display
+}
+
 void app_main(void)
 {
     printf("Hello world!\n");
@@ -165,12 +252,16 @@ void app_main(void)
     // Initialize LCD display
     init_lcd_display();
 
-    for (int i = 10; i >= 0; i--)
+    // Initialize LVGL
+    init_lvgl_display();
+
+    // Create LVGL demo
+    lvgl_demo();
+
+    // Keep the app running
+    while (1)
     {
-        printf("Restarting in %d seconds...\n", i);
-        vTaskDelay(1000 / portTICK_PERIOD_MS);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        printf("LVGL demo running...\n");
     }
-    printf("Restarting now.\n");
-    fflush(stdout);
-    esp_restart();
 }

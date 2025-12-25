@@ -2,6 +2,9 @@
 build/
 sdkconfig
 
+# ESP-IDF managed components
+managed_components/
+
 # Visual Studio Code
 .vscode/
 
