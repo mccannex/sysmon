@@ -166,8 +166,8 @@ static void init_lvgl_display(void)
   static lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
   lvgl_cfg.task_priority = 4;    // Set task priority
   lvgl_cfg.task_stack = 6144;    // Set task stack size
-  lvgl_cfg.task_affinity = -1;   // No core affinity
-  lvgl_cfg.timer_period_ms = 10; // 10ms timer period
+  lvgl_cfg.task_affinity = -1;   // Allow any core affinity
+  lvgl_cfg.timer_period_ms = 16; // 16ms timer period (~60Hz) for reduced CPU usage
 
   ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
 
@@ -175,8 +175,8 @@ static void init_lvgl_display(void)
   const lvgl_port_display_cfg_t disp_cfg = {
       .io_handle = io_handle,
       .panel_handle = panel_handle,
-      .buffer_size = AMOLED_WIDTH * AMOLED_HEIGHT, // Full screen buffer for double buffering
-      .double_buffer = true,                       // Enable double buffering
+      .buffer_size = AMOLED_WIDTH * 100, // Partial buffer seems to improve performance
+      .double_buffer = false,
       .hres = AMOLED_WIDTH,
       .vres = AMOLED_HEIGHT,
       .monochrome = false,
@@ -186,8 +186,8 @@ static void init_lvgl_display(void)
           .mirror_y = false,
       },
       .flags = {
-          .buff_dma = false,   // DMA-capable buffers for performance
-          .buff_spiram = true, // DMA requires internal RAM, not PSRAM
+          .buff_dma = false,
+          .buff_spiram = true,
           .sw_rotate = false,
       }};
 
