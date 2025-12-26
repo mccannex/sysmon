@@ -24,17 +24,21 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 8.4.0
-  mccannex/sysmon:
-    dependencies: []
+  ssotangkur/sysmon:
+    component_hash: aa2931befbb50e426f0e21fea2cbd4845b524bc2e7bc8b6ed9ea0087a76b2045
+    dependencies:
+    - name: idf
+      version: '>=4.4'
     source:
-      path: D:\Projects\esp32\hello_world\components\mccannex__sysmon
-      type: local
-    version: 1.0.2
+      git: https://github.com/ssotangkur/sysmon.git
+      path: .
+      type: git
+    version: 7757767142a40c1bc817dab6647c12afa3227314
 direct_dependencies:
 - espressif/esp_lvgl_port
 - idf
 - lvgl/lvgl
-- mccannex/sysmon
-manifest_hash: 0bcce945bf88d42da953474b5d85c13bb3897f7bfdabdd44ef6bd20d3b906ceb
+- ssotangkur/sysmon
+manifest_hash: 486f12f959d67becafce587e2296598c113d70ed01d55785a7b0ce940df43ce9
 target: esp32s3
 version: 2.0.0
