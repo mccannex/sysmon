@@ -25,20 +25,16 @@ dependencies:
       type: service
     version: 8.4.0
   mccannex/sysmon:
-    component_hash: ead404ebfbd08b168eb2707d3e4ae035fa6512ffabb818a48d9e300e5a0abd22
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=4.4'
+    dependencies: []
     source:
-      registry_url: https://components.espressif.com/
-      type: service
+      path: D:\Projects\esp32\hello_world\components\mccannex__sysmon
+      type: local
     version: 1.0.2
 direct_dependencies:
 - espressif/esp_lvgl_port
 - idf
 - lvgl/lvgl
 - mccannex/sysmon
-manifest_hash: 2f93664de9e4c5ba560c15762cdec74869e1fd0c0f8bcbc70aaf5e048bc4527f
+manifest_hash: 0bcce945bf88d42da953474b5d85c13bb3897f7bfdabdd44ef6bd20d3b906ceb
 target: esp32s3
 version: 2.0.0
