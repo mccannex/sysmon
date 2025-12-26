@@ -12,18 +12,17 @@
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
 #include "diagnostic.h"
-
-// FPS monitoring variables
-static uint32_t fps_frame_count = 0;
-static uint32_t fps_time_sum = 0;
-static bool fps_monitoring = false;
+#include "display.h"
 
 // FPS display variables
 static lv_obj_t *fps_label = NULL;
 static lv_timer_t *fps_update_timer = NULL;
 
-// Forward declarations for FPS functions
-uint32_t fps_monitor_get_fps(void);
+// Animation variables
+static lv_obj_t *animated_btn = NULL;
+
+// Forward declaration for animation callback
+static void button_animation_cb(lv_timer_t *timer);
 
 // FPS display update callback
 static void fps_update_cb(lv_timer_t *timer)
@@ -34,16 +33,6 @@ static void fps_update_cb(lv_timer_t *timer)
     char buf[32];
     lv_snprintf(buf, sizeof(buf), "FPS: %lu", fps);
     lv_label_set_text(fps_label, buf);
-  }
-}
-
-// FPS monitor callback - based on LVGL benchmark implementation
-static void fps_monitor_cb(lv_disp_drv_t *drv, uint32_t time, uint32_t px)
-{
-  if (fps_monitoring)
-  {
-    fps_frame_count++;
-    fps_time_sum += time;
   }
 }
 
@@ -186,8 +175,8 @@ static void init_lvgl_display(void)
   const lvgl_port_display_cfg_t disp_cfg = {
       .io_handle = io_handle,
       .panel_handle = panel_handle,
-      .buffer_size = AMOLED_WIDTH * 32, // 32 lines buffer
-      .double_buffer = false,           // Single buffer for memory efficiency
+      .buffer_size = AMOLED_WIDTH * AMOLED_HEIGHT, // Full screen buffer for double buffering
+      .double_buffer = true,                       // Enable double buffering
       .hres = AMOLED_WIDTH,
       .vres = AMOLED_HEIGHT,
       .monochrome = false,
@@ -197,8 +186,8 @@ static void init_lvgl_display(void)
           .mirror_y = false,
       },
       .flags = {
-          .buff_dma = true,
-          .buff_spiram = false,
+          .buff_dma = false,   // DMA-capable buffers for performance
+          .buff_spiram = true, // DMA requires internal RAM, not PSRAM
           .sw_rotate = false,
       }};
 
@@ -210,7 +199,7 @@ static void init_lvgl_display(void)
   }
 
   // Set up FPS monitoring callback on the display driver
-  disp->driver->monitor_cb = fps_monitor_cb;
+  fps_monitor_setup_callback(disp);
 
   printf("LVGL initialized successfully!\n");
 }
@@ -226,12 +215,12 @@ void init_display(void)
 void lvgl_demo(void)
 {
   /* Create a button - centered horizontally in the 170-pixel wide display */
-  lv_obj_t *btn = lv_btn_create(lv_scr_act());
-  lv_obj_set_pos(btn, 25, 80); // (170-120)/2 = 25px from left edge
-  lv_obj_set_size(btn, 120, 50);
+  animated_btn = lv_btn_create(lv_scr_act());
+  lv_obj_set_pos(animated_btn, 25, 80); // (170-120)/2 = 25px from left edge
+  lv_obj_set_size(animated_btn, 120, 50);
 
   /* Create a label on the button */
-  lv_obj_t *label = lv_label_create(btn);
+  lv_obj_t *label = lv_label_create(animated_btn);
   lv_label_set_text(label, "Hello LVGL!");
   lv_obj_center(label);
 
@@ -252,37 +241,28 @@ void lvgl_demo(void)
 
   /* Start FPS display update timer (update every 500ms) */
   fps_update_timer = lv_timer_create(fps_update_cb, 500, NULL);
+
+  /* Start animation timer for the button (move left and right) */
+  lv_timer_create(button_animation_cb, 16, NULL); // ~60 FPS animation
+
+  /* Start FPS monitoring */
+  fps_monitor_start();
 }
 
-/* FPS monitoring functions */
-
-// Start FPS monitoring
-void fps_monitor_start(void)
+// Animation callback for button movement
+static void button_animation_cb(lv_timer_t *timer)
 {
-  fps_frame_count = 0;
-  fps_time_sum = 0;
-  fps_monitoring = true;
-}
+  static int x_pos = 25;
+  static int direction = 1; // 1 = right, -1 = left
 
-// Stop FPS monitoring
-void fps_monitor_stop(void)
-{
-  fps_monitoring = false;
-}
+  // Move button
+  x_pos += direction * 2;
 
-// Get current FPS - based on LVGL benchmark calculation: fps = (1000 * frames) / total_ms
-uint32_t fps_monitor_get_fps(void)
-{
-  if (fps_time_sum == 0)
-  {
-    return 0; // Avoid division by zero
+  // Bounce at edges
+  if (x_pos <= 0 || x_pos >= 50)
+  { // 170 - 120 = 50px max movement
+    direction = -direction;
   }
-  return (1000UL * fps_frame_count) / fps_time_sum;
-}
 
-// Reset FPS counters
-void fps_monitor_reset(void)
-{
-  fps_frame_count = 0;
-  fps_time_sum = 0;
+  lv_obj_set_pos(animated_btn, x_pos, 80);
 }
