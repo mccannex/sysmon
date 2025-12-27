@@ -13,10 +13,17 @@
 #include "lvgl.h"
 #include "diagnostic.h"
 #include "display.h"
+#include "temp.h"
 
 // FPS display variables
 static lv_obj_t *fps_label = NULL;
 static lv_timer_t *fps_update_timer = NULL;
+
+// Temperature display variables
+static lv_obj_t *temp_label = NULL;
+static lv_obj_t *temp_chart = NULL;
+static lv_chart_series_t *temp_series = NULL;
+static lv_timer_t *temp_update_timer = NULL;
 
 // Animation variables
 static lv_obj_t *animated_btn = NULL;
@@ -33,6 +40,66 @@ static void fps_update_cb(lv_timer_t *timer)
     char buf[32];
     lv_snprintf(buf, sizeof(buf), "FPS: %lu", fps);
     lv_label_set_text(fps_label, buf);
+  }
+}
+
+// Temperature display update callback
+static void temp_update_cb(lv_timer_t *timer)
+{
+  // Update temperature label
+  if (temp_label != NULL)
+  {
+    // Get latest temperature from circular buffer
+    float temp = temp_sensor_get_reading();
+
+    if (temp == -999.0f)
+    {
+      // No samples available yet
+      lv_label_set_text(temp_label, "Temp: --°C");
+      printf("Temperature: No samples available yet\n");
+    }
+    else
+    {
+      char buf[32];
+
+      // Use integer formatting to avoid float formatting issues
+      int temp_int = (int)(temp * 10); // Multiply by 10 to keep one decimal place
+      int whole = temp_int / 10;
+      int decimal = temp_int % 10;
+      lv_snprintf(buf, sizeof(buf), "Temp: %d.%d°C", whole, decimal);
+
+      lv_label_set_text(temp_label, buf);
+      printf("Temperature updated: %.1f°C (display: %s)\n", temp, buf);
+    }
+  }
+
+  // Update temperature chart
+  if (temp_chart != NULL && temp_series != NULL)
+  {
+    size_t sample_count = temp_sensor_get_sample_count();
+
+    // Clear existing points
+    lv_chart_set_point_count(temp_chart, 0);
+
+    if (sample_count > 0)
+    {
+      // Show last 20 samples (or all if less than 20)
+      size_t points_to_show = (sample_count < 20) ? sample_count : 20;
+      lv_chart_set_point_count(temp_chart, points_to_show);
+
+      // Add points to chart (oldest to newest)
+      for (size_t i = 0; i < points_to_show; i++)
+      {
+        float temp_val = temp_sensor_get_sample(sample_count - points_to_show + i);
+        if (temp_val != -999.0f)
+        {
+          // Convert to integer for chart (multiply by 10 to preserve one decimal)
+          lv_chart_set_next_value(temp_chart, temp_series, (int32_t)(temp_val * 10));
+        }
+      }
+    }
+
+    lv_chart_refresh(temp_chart);
   }
 }
 
@@ -166,7 +233,7 @@ static void init_lvgl_display(void)
   static lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
   lvgl_cfg.task_priority = 4;    // Set task priority
   lvgl_cfg.task_stack = 6144;    // Set task stack size
-  lvgl_cfg.task_affinity = -1;   // Allow any core affinity
+  lvgl_cfg.task_affinity = 1;    // Allow any core affinity
   lvgl_cfg.timer_period_ms = 16; // 16ms timer period (~60Hz) for reduced CPU usage
 
   ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
@@ -214,9 +281,9 @@ void init_display(void)
 /* Simple LVGL demo */
 void lvgl_demo(void)
 {
-  /* Create a button - centered horizontally in the 170-pixel wide display */
+  /* Create a button - positioned below the temperature chart */
   animated_btn = lv_btn_create(lv_scr_act());
-  lv_obj_set_pos(animated_btn, 25, 80); // (170-120)/2 = 25px from left edge
+  lv_obj_set_pos(animated_btn, 25, 150); // Position below the chart
   lv_obj_set_size(animated_btn, 120, 50);
 
   /* Create a label on the button */
@@ -234,10 +301,33 @@ void lvgl_demo(void)
   lv_label_set_text(counter_label, "Counter: 0");
   lv_obj_set_pos(counter_label, 10, 200); // Further down on the 320-pixel tall display
 
+  /* Create temperature display label */
+  temp_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(temp_label, "Temp: --°C");
+  lv_obj_set_pos(temp_label, 10, 280); // Position below FPS label
+
+  /* Create temperature chart */
+  temp_chart = lv_chart_create(lv_scr_act());
+  lv_obj_set_pos(temp_chart, 40, 10);    // Position above the animated button
+  lv_obj_set_size(temp_chart, 120, 120); // Chart size
+  lv_chart_set_type(temp_chart, LV_CHART_TYPE_LINE);
+  lv_chart_set_range(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 0, 1000); // 0-100°C (multiplied by 10)
+  lv_chart_set_point_count(temp_chart, 0);                          // Start with no points
+  lv_chart_set_axis_tick(temp_chart, LV_CHART_AXIS_PRIMARY_Y, 5, 2, 5, 3, true, 20);
+
+  /* Create chart series */
+  temp_series = lv_chart_add_series(temp_chart, lv_palette_main(LV_PALETTE_RED), LV_CHART_AXIS_PRIMARY_Y);
+
   /* Create FPS display label */
   fps_label = lv_label_create(lv_scr_act());
   lv_label_set_text(fps_label, "FPS: 0");
   lv_obj_set_pos(fps_label, 10, 240); // Position below other labels
+
+  /* Initialize temperature sensor */
+  temp_sensor_init();
+
+  /* Start temperature display update timer (update every 1000ms) */
+  temp_update_timer = lv_timer_create(temp_update_cb, 1000, NULL);
 
   /* Start FPS display update timer (update every 500ms) */
   fps_update_timer = lv_timer_create(fps_update_cb, 500, NULL);
@@ -264,5 +354,5 @@ static void button_animation_cb(lv_timer_t *timer)
     direction = -direction;
   }
 
-  lv_obj_set_pos(animated_btn, x_pos, 80);
+  lv_obj_set_pos(animated_btn, x_pos, 150);
 }
