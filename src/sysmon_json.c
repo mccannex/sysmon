@@ -24,6 +24,10 @@
 #include "esp_image_format.h"
 #include "cJSON.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+
+// Global mutex for sysmon state, defined in sysmon.c
+extern SemaphoreHandle_t sysmon_mutex;
 
 // System includes
 #include <stdbool.h>
@@ -482,10 +486,16 @@ static cJSON *_build_current_task_usage(void)
  */
 cJSON *_create_tasks_json(void)
 {
+    if (sysmon_mutex == NULL || xSemaphoreTake(sysmon_mutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+    {
+        return cJSON_CreateObject(); // Return empty object on timeout
+    }
+
     cJSON *root = cJSON_CreateObject();
     if (root == NULL)
     {
-        return NULL;
+        xSemaphoreGive(sysmon_mutex);
+        return NULL; // Should not happen if memory is available
     }
 
     for (int i = 0; i < self.task_capacity; i++)
@@ -500,7 +510,8 @@ cJSON *_create_tasks_json(void)
         if (task_obj == NULL)
         {
             JSON_CLEANUP(root);
-            return NULL;
+            root = NULL; // Signal error
+            break; 
         }
 
         int read_index = (self.tasks[i].write_index - 1 + CONFIG_SYSMON_SAMPLE_COUNT) % CONFIG_SYSMON_SAMPLE_COUNT;
@@ -527,6 +538,7 @@ cJSON *_create_tasks_json(void)
         cJSON_AddItemToObject(root, display_name, task_obj);
     }
 
+    xSemaphoreGive(sysmon_mutex);
     return root;
 }
 
@@ -545,9 +557,15 @@ cJSON *_create_tasks_json(void)
  */
 cJSON *_create_history_json(void)
 {
+    if (sysmon_mutex == NULL || xSemaphoreTake(sysmon_mutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+    {
+        return cJSON_CreateObject(); // Return empty object on timeout
+    }
+
     cJSON *root = cJSON_CreateObject();
     if (root == NULL)
     {
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
 
@@ -559,75 +577,52 @@ cJSON *_create_history_json(void)
         }
 
         cJSON *task_obj = cJSON_CreateObject();
-        if (task_obj == NULL)
-        {
-            JSON_CLEANUP(root);
-            return NULL;
-        }
+        if (task_obj == NULL) { JSON_CLEANUP(root); root = NULL; break; }
 
-        // CPU history array
         cJSON *cpu_array = cJSON_CreateArray();
-        if (cpu_array == NULL)
-        {
-            JSON_CLEANUP(task_obj, root);
-            return NULL;
-        }
+        if (cpu_array == NULL) { JSON_CLEANUP(task_obj, root); root = NULL; break; }
 
-        // Stack history array (only for registered tasks)
         cJSON *stack_array = NULL;
         bool is_registered = (self.tasks[i].stack_size_bytes > 0U);
         if (is_registered)
         {
             stack_array = cJSON_CreateArray();
-            if (stack_array == NULL)
-            {
-                JSON_CLEANUP(cpu_array, task_obj, root);
-                return NULL;
-            }
+            if (stack_array == NULL) { JSON_CLEANUP(cpu_array, task_obj, root); root = NULL; break; }
         }
 
-        // Start from current write index (oldest sample).
         int read_index = self.tasks[i].write_index;
+        bool data_ok = true;
         for (int j = 0; j < CONFIG_SYSMON_SAMPLE_COUNT; j++)
         {
-            // Round CPU usage to 1 decimal place to reduce JSON size
             float cpu_raw = self.tasks[i].usage_percent_history[read_index];
             double cpu_rounded = round(cpu_raw * 10.0) / 10.0;
             cJSON *cpu_value = cJSON_CreateNumber(cpu_rounded);
-            if (cpu_value == NULL)
-            {
-                JSON_CLEANUP(cpu_array, stack_array, task_obj, root);
-                return NULL;
-            }
+            if (cpu_value == NULL) { data_ok = false; break; }
             cJSON_AddItemToArray(cpu_array, cpu_value);
 
-            // Only generate stack history for registered tasks
             if (is_registered)
             {
                 uint32_t stack_value_bytes = self.tasks[i].stack_usage_bytes_history[read_index];
                 cJSON *stack_value = cJSON_CreateNumber((double)stack_value_bytes);
-                if (stack_value == NULL)
-                {
-                    JSON_CLEANUP(cpu_array, stack_array, task_obj, root);
-                    return NULL;
-                }
+                if (stack_value == NULL) { data_ok = false; break; }
                 cJSON_AddItemToArray(stack_array, stack_value);
             }
-
             read_index = (read_index + 1) % CONFIG_SYSMON_SAMPLE_COUNT;
         }
+
+        if (!data_ok) { JSON_CLEANUP(cpu_array, stack_array, task_obj, root); root = NULL; break; }
 
         cJSON_AddItemToObject(task_obj, "cpu", cpu_array);
         if (is_registered && stack_array != NULL)
         {
             cJSON_AddItemToObject(task_obj, "stack", stack_array);
         }
-        // Use display name for JSON key (renames "main" to "app_main")
         const char *display_name = _get_task_display_name(self.tasks[i].task_name);
         cJSON_AddItemToObject(root, display_name, task_obj);
     }
 
-    return root;
+    xSemaphoreGive(sysmon_mutex);
+    return root ? root : cJSON_CreateObject(); // Ensure we don't return NULL
 }
 
 /**
@@ -644,9 +639,15 @@ cJSON *_create_history_json(void)
  */
 cJSON *_create_telemetry_json(void)
 {
+    if (sysmon_mutex == NULL || xSemaphoreTake(sysmon_mutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+    {
+        return cJSON_CreateObject(); // Return empty object on timeout
+    }
+
     cJSON *root = cJSON_CreateObject();
     if (root == NULL)
     {
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
 
@@ -657,6 +658,7 @@ cJSON *_create_telemetry_json(void)
     if (summary == NULL)
     {
         JSON_CLEANUP(root);
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
 
@@ -664,6 +666,7 @@ cJSON *_create_telemetry_json(void)
     if (cpu == NULL)
     {
         JSON_CLEANUP(summary, root);
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
     cJSON_AddItemToObject(summary, "cpu", cpu);
@@ -672,11 +675,12 @@ cJSON *_create_telemetry_json(void)
     if (mem == NULL)
     {
         JSON_CLEANUP(summary, root);
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
     cJSON_AddItemToObject(summary, "mem", mem);
 
-    // WiFi RSSI (signal strength)
+    // WiFi RSSI (signal strength) is not part of the core sysmon state, so no lock needed
     int8_t rssi = 0;
     esp_err_t rssi_err = _get_wifi_rssi(&rssi);
     if (rssi_err == ESP_OK)
@@ -695,10 +699,12 @@ cJSON *_create_telemetry_json(void)
     if (current == NULL)
     {
         JSON_CLEANUP(root);
+        xSemaphoreGive(sysmon_mutex);
         return NULL;
     }
     cJSON_AddItemToObject(root, "current", current);
 
+    xSemaphoreGive(sysmon_mutex);
     return root;
 }
 

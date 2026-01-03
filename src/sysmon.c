@@ -1,3 +1,5 @@
+#include "sdkconfig.h"
+
 /**
  * @file sysmon.c
  * @brief Task and system resource monitoring for ESP-IDF platforms.
@@ -36,6 +38,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
+#include "freertos/semphr.h"
 
 // System includes
 #include <string.h>
@@ -48,6 +51,7 @@ static const char *LOG_TAG = "sysmon";
 // Persistent module state (shared with sysmon_http.c)
 // Stores current task info, stats buffers, task handle, and ringbuffer pointers.
 SysMonState self = { 0 };
+SemaphoreHandle_t sysmon_mutex = NULL;
 
 // ============================================================================
 // Monitor Task Helper Functions
@@ -266,7 +270,11 @@ static void _update_task_history(int idx, const TaskStatus_t *task_status, uint3
     self.tasks[idx].current_priority = task_status->uxCurrentPriority;
     self.tasks[idx].base_priority = task_status->uxBasePriority;
     self.tasks[idx].total_run_time_ticks = task_status->ulRunTimeCounter;
-    self.tasks[idx].core_id = task_status->xCoreID;
+#if ( CONFIG_FREERTOS_NUMBER_OF_CORES > 1 )
+    self.tasks[idx].core_id = xTaskGetCoreID(task_status->xHandle);
+#else
+    self.tasks[idx].core_id = 0;
+#endif
 }
 
 /**
@@ -457,77 +465,85 @@ static void sysmon_monitor(void *param)
     
     for (;;)
     {
-        // 1. Ensure task storage capacity
-        if (!_ensure_task_storage_capacity())
+        if (sysmon_mutex != NULL && xSemaphoreTake(sysmon_mutex, portMAX_DELAY) == pdTRUE)
         {
-            vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
-            continue;
-        }
-        
-        // 2. Sample task states
-        UBaseType_t num_returned = 0;
-        uint32_t delta_total = 0;
-        if (!_sample_task_states(&num_returned, &delta_total))
-        {
-            vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
-            continue;
-        }
-        
-        // Debug logging
-        if (log_counter++ % 10 == 0)
-        {
-            ESP_LOGI(LOG_TAG, "Sampling %u tasks", num_returned);
-        }
-        
-        // Track which tasks were seen
-        bool *tasks_seen = (bool *)calloc(self.task_capacity, sizeof(bool));
-        if (tasks_seen == NULL)
-        {
-            vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
-            continue;
-        }
-        
-        // 3. Update per-task histories
-        for (UBaseType_t i = 0; i < num_returned; i++)
-        {
-            TaskStatus_t *t = &self.task_status[i];
-            if (t->pcTaskName == NULL)
+            // 1. Ensure task storage capacity
+            if (!_ensure_task_storage_capacity())
             {
+                xSemaphoreGive(sysmon_mutex);
+                vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
                 continue;
             }
             
-            int idx = _find_or_create_task_index(t->pcTaskName);
-            if (idx == -1)
+            // 2. Sample task states
+            UBaseType_t num_returned = 0;
+            uint32_t delta_total = 0;
+            if (!_sample_task_states(&num_returned, &delta_total))
             {
-                ESP_LOGW(LOG_TAG, "Task capacity exceeded, cannot track task '%s' (capacity: %d, num_tasks: %d). Will retry next sample.", 
-                         t->pcTaskName, self.task_capacity, uxTaskGetNumberOfTasks());
+                xSemaphoreGive(sysmon_mutex);
+                vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
                 continue;
             }
             
-            _update_task_history(idx, t, delta_total);
-            tasks_seen[idx] = true;
+            // Debug logging
+            if (log_counter++ % 10 == 0)
+            {
+                ESP_LOGI(LOG_TAG, "Sampling %u tasks", num_returned);
+            }
+            
+            // Track which tasks were seen
+            bool *tasks_seen = (bool *)calloc(self.task_capacity, sizeof(bool));
+            if (tasks_seen == NULL)
+            {
+                xSemaphoreGive(sysmon_mutex);
+                vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
+                continue;
+            }
+            
+            // 3. Update per-task histories
+            for (UBaseType_t i = 0; i < num_returned; i++)
+            {
+                TaskStatus_t *t = &self.task_status[i];
+                if (t->pcTaskName == NULL)
+                {
+                    continue;
+                }
+                
+                int idx = _find_or_create_task_index(t->pcTaskName);
+                if (idx == -1)
+                {
+                    ESP_LOGW(LOG_TAG, "Task capacity exceeded, cannot track task '%s' (capacity: %d, num_tasks: %d). Will retry next sample.", 
+                             t->pcTaskName, self.task_capacity, uxTaskGetNumberOfTasks());
+                    continue;
+                }
+                
+                _update_task_history(idx, t, delta_total);
+                tasks_seen[idx] = true;
+            }
+            
+            // 4. Process deleted tasks
+            _process_deleted_tasks(tasks_seen);
+            free(tasks_seen);
+            
+            // 5. Calculate CPU metrics
+            float core_usage_0, core_usage_1, overall_usage;
+            _calculate_cpu_metrics(num_returned, delta_total, &core_usage_0, &core_usage_1, &overall_usage);
+            
+            // 6. Collect memory statistics
+            uint32_t dram_free, dram_min_free, dram_largest, dram_total;
+            float dram_used_percent;
+            uint32_t psram_free, psram_total;
+            float psram_used_percent;
+            _collect_memory_stats(&dram_free, &dram_min_free, &dram_largest, &dram_total, &dram_used_percent,
+                                  &psram_free, &psram_total, &psram_used_percent);
+            
+            // 7. Update series buffers
+            _update_series_buffers(overall_usage, core_usage_0, core_usage_1,
+                                   dram_free, dram_min_free, dram_largest, dram_total, dram_used_percent,
+                                   psram_free, psram_total, psram_used_percent);
+            
+            xSemaphoreGive(sysmon_mutex);
         }
-        
-        // 4. Process deleted tasks
-        _process_deleted_tasks(tasks_seen);
-        free(tasks_seen);
-        
-        // 5. Calculate CPU metrics
-        float core_usage_0, core_usage_1, overall_usage;
-        _calculate_cpu_metrics(num_returned, delta_total, &core_usage_0, &core_usage_1, &overall_usage);
-        
-        // 6. Collect memory statistics
-        uint32_t dram_free, dram_min_free, dram_largest, dram_total;
-        float dram_used_percent;
-        uint32_t psram_free, psram_total;
-        float psram_used_percent;
-        _collect_memory_stats(&dram_free, &dram_min_free, &dram_largest, &dram_total, &dram_used_percent,
-                              &psram_free, &psram_total, &psram_used_percent);
-        
-        // 7. Update series buffers
-        _update_series_buffers(overall_usage, core_usage_0, core_usage_1,
-                               dram_free, dram_min_free, dram_largest, dram_total, dram_used_percent,
-                               psram_free, psram_total, psram_used_percent);
         
         // 8. Delay before next sample
         vTaskDelay(pdMS_TO_TICKS(CONFIG_SYSMON_CPU_SAMPLING_INTERVAL_MS));
@@ -548,6 +564,11 @@ static void sysmon_monitor(void *param)
  */
 void sysmon_deinit(void)
 {
+    if (sysmon_mutex != NULL)
+    {
+        vSemaphoreDelete(sysmon_mutex);
+        sysmon_mutex = NULL;
+    }
     sysmon_http_stop();
 
     // Terminate task monitor, if running
@@ -569,42 +590,14 @@ void sysmon_deinit(void)
 }
 
 
-/**
- * @brief Initialize task and system monitoring, and start HTTP telemetry server.
- *
- * Allocates and starts the main sampler background task (pinned to core 0)
- * if not already active, and initializes HTTP telemetry endpoints.
- *
- * @return ESP_OK on success, or ESP_FAIL/ESP_ERR_xx on failure.
- * @note Call only once at system startup or when first enabling the UI/telemetry feature.
- *
- * Step-by-step operation:
- *  1. Verify WiFi connectivity (required for HTTP server).
- *  2. Start HTTP API handler for telemetry endpoints.
- *  3. If not already running, create task monitor (CPU+memory) pinned to core 0.
- *  4. Report initialization status via log and return result.
- */
-esp_err_t sysmon_init(void)
+esp_err_t sysmon_core_init(void)
 {
-    // 1. Verify WiFi connectivity before starting HTTP server
-    esp_err_t err = _check_wifi_connectivity();
-    if (err != ESP_OK)
+    if (sysmon_mutex == NULL)
     {
-        ESP_LOGE(LOG_TAG, "sysmon initialization failed: WiFi connectivity check failed.");
-        ESP_LOGE(LOG_TAG, "Halted. Please configure and connect WiFi before initializing sysmon.");
-        return err;
+        sysmon_mutex = xSemaphoreCreateMutex();
     }
 
-    // 2. Start HTTP endpoint
-    err = sysmon_http_start();
-    if (err != ESP_OK)
-    {
-        ESP_LOGE(LOG_TAG, "sysmon_http_start() failed: %s (0x%x). Cannot start HTTP telemetry server.", 
-                 esp_err_to_name(err), err);
-        return err;
-    }
-
-    // 3. Only start monitor if not running (singleton pattern)
+    // Only start monitor if not running (singleton pattern)
     if (self.monitor_task_handle == NULL)
     {
         BaseType_t result = xTaskCreatePinnedToCore(
@@ -625,19 +618,41 @@ esp_err_t sysmon_init(void)
 
         // Register the sysmon task stack size
         sysmon_stack_register(self.monitor_task_handle, SYSMON_MONITOR_STACK_SIZE);
+        ESP_LOGI(LOG_TAG, "sysmon core monitoring initialized.");
+    }
+    return ESP_OK;
+}
 
+esp_err_t sysmon_http_init(void)
+{
+    // 1. Verify WiFi connectivity before starting HTTP server
+    esp_err_t err = _check_wifi_connectivity();
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(LOG_TAG, "sysmon HTTP initialization failed: WiFi connectivity check failed.");
+        ESP_LOGE(LOG_TAG, "Halted. Please configure and connect WiFi before initializing sysmon.");
+        return err;
     }
 
-    // 4. Successful startup log for diagnostics with actual IP and port
+    // 2. Start HTTP endpoint
+    err = sysmon_http_start();
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(LOG_TAG, "sysmon_http_start() failed: %s (0x%x). Cannot start HTTP telemetry server.", 
+                 esp_err_to_name(err), err);
+        return err;
+    }
+    
+    // 3. Successful startup log for diagnostics with actual IP and port
     char ip_buffer[16] = { 0 };
     esp_err_t ip_err = _get_wifi_ip_info(ip_buffer, sizeof(ip_buffer));
     if (ip_err == ESP_OK)
     {
-        ESP_LOGW(LOG_TAG, "sysmon fully initialized and ready: http://%s:%d/", ip_buffer, CONFIG_SYSMON_HTTPD_SERVER_PORT);
+        ESP_LOGW(LOG_TAG, "sysmon HTTP server initialized and ready: http://%s:%d/", ip_buffer, CONFIG_SYSMON_HTTPD_SERVER_PORT);
     }
     else
     {
-        ESP_LOGW(LOG_TAG, "sysmon fully initialized and ready: http://<device-ip>:%d/", CONFIG_SYSMON_HTTPD_SERVER_PORT);
+        ESP_LOGW(LOG_TAG, "sysmon HTTP server initialized and ready: http://<device-ip>:%d/", CONFIG_SYSMON_HTTPD_SERVER_PORT);
     }
     return ESP_OK;
 }
