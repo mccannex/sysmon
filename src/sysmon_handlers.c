@@ -106,7 +106,6 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
     size_t postActionUsable;
     size_t preActionLargest;
     size_t postActionLargest;
-    char * action;
 
     // Get config from user_ctx
     const json_handler_config_t *config = (const json_handler_config_t *)request->user_ctx;
@@ -126,9 +125,9 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
         return httpd_resp_send_500(request);
     }
 
-    action = "create json_root";
     postActionUsable = esp_get_free_heap_size();
     postActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+    ESP_LOGI(LOG_TAG, "create json_root for %s used: %d Largest block change: %d", request->uri, (preActionUsable - postActionUsable), (preActionLargest - postActionLargest));
 
     preActionUsable = esp_get_free_heap_size();
     preActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
@@ -141,9 +140,10 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
         JSON_CLEANUP(json_root);
         return httpd_resp_send_500(request);
     }
-    action = "create json_string";
     postActionUsable = esp_get_free_heap_size();
     postActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+    ESP_LOGI(LOG_TAG, "create json_string for %s used: %d Largest block change: %d",  request->uri, (preActionUsable - postActionUsable), (preActionLargest - postActionLargest));
+
     // Send JSON response
     httpd_resp_set_type(request, "application/json; charset=utf-8");
     
