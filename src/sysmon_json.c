@@ -11,6 +11,15 @@
 #include "sysmon.h"
 #include "sysmon_utils.h"
 
+// System includes
+#include <stdbool.h>
+#include <inttypes.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stddef.h>
+#include <time.h>
+
 // ESP-IDF includes
 #include "esp_chip_info.h"
 #include "esp_log.h"
@@ -25,98 +34,10 @@
 #include "cJSON.h"
 #include "freertos/task.h"
 
-// System includes
-#include <stdbool.h>
-#include <inttypes.h>
-#include <math.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stddef.h>
-#include <time.h>
-
 // Logger tag for this module
 static const char *LOG_TAG = "sysmon_json";
 
-// ============================================================================
-// Internal Helper Functions (Build Sub-components)
-// ============================================================================
-
-/**
- * @brief Determine chip variant string based on model, features, and memory configuration.
- *
- * @param chip_info Chip information structure.
- * @param psram_total Total PSRAM size in bytes (0 if not present).
- * @return Variant string (e.g., "ESP32-S3R8", "ESP32-S3FN8"), or NULL for base model.
- *
- * Note: Embedded flash size cannot be determined programmatically, so variants
- * with embedded flash will show "F" prefix but without size specification.
- */
-static const char *_determine_chip_variant(const esp_chip_info_t *chip_info, uint32_t psram_total)
-{
-    if (chip_info == NULL)
-    {
-        return NULL;
-    }
-
-    // Only ESP32-S3 has multiple variants
-    if (chip_info->model != CHIP_ESP32S3)
-    {
-        return NULL;
-    }
-
-    bool has_emb_flash = (chip_info->features & CHIP_FEATURE_EMB_FLASH) != 0;
-    bool has_emb_psram = (chip_info->features & CHIP_FEATURE_EMB_PSRAM) != 0;
-
-    // If no embedded flash or PSRAM, it's the base ESP32-S3
-    if (!has_emb_flash && !has_emb_psram)
-    {
-        return NULL;
-    }
-
-    // Build variant string
-    // Note: We use a static buffer since this is called during JSON creation
-    // and the result is immediately copied to JSON
-    static char variant_str[32];
-    size_t pos = 0;
-
-    // Start with base model
-    pos = snprintf(variant_str, sizeof(variant_str), "ESP32-S3");
-
-    // Add embedded flash indicator (F)
-    if (has_emb_flash)
-    {
-        // Note: Embedded flash size cannot be determined programmatically
-        // Common sizes are 4MB (H4) and 8MB (N8), but we can't detect which
-        variant_str[pos++] = 'F';
-    }
-
-    // Add PSRAM size indicator (R2, R8, R16)
-    if (has_emb_psram && psram_total > 0)
-    {
-        // Convert bytes to MB and determine variant suffix
-        uint32_t psram_mb = psram_total / (1024 * 1024);
-        if (psram_mb == 2)
-        {
-            pos += snprintf(variant_str + pos, sizeof(variant_str) - pos, "R2");
-        }
-        else if (psram_mb == 8)
-        {
-            pos += snprintf(variant_str + pos, sizeof(variant_str) - pos, "R8");
-        }
-        else if (psram_mb == 16)
-        {
-            pos += snprintf(variant_str + pos, sizeof(variant_str) - pos, "R16");
-        }
-        else
-        {
-            // Unknown PSRAM size, just add the size
-            pos += snprintf(variant_str + pos, sizeof(variant_str) - pos, "R%" PRIu32, psram_mb);
-        }
-    }
-
-    variant_str[pos] = '\0';
-    return variant_str;
-}
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 
 /**
  * @brief Build CPU summary JSON object.
@@ -196,133 +117,6 @@ static cJSON *_build_memory_summary(int read_index)
     cJSON_AddItemToObject(mem, "psram", psram);
 
     return mem;
-}
-
-/**
- * @brief Get usage statistics for a partition based on its type.
- *
- * @param part Partition to get stats for.
- * @param used_bytes Output parameter for used bytes (0 if unavailable).
- * @param free_bytes Output parameter for free bytes (0 if unavailable).
- * @return true if usage stats are available, false otherwise.
- *
- * Details:
- *   - For NVS partitions: Uses nvs_get_stats() to get actual usage.
- *   - For App partitions: Assumes fully used (contains firmware).
- *   - For other partition types: Returns false (stats not available).
- */
-static bool _get_partition_usage(const esp_partition_t *part, 
-                                 uint32_t *used_bytes, 
-                                 uint32_t *free_bytes)
-{
-    if (part == NULL || used_bytes == NULL || free_bytes == NULL)
-    {
-        return false;
-    }
-
-    *used_bytes = 0;
-    *free_bytes = 0;
-
-    // NVS partitions - can get actual usage stats
-    if (part->type == ESP_PARTITION_TYPE_DATA && 
-        part->subtype == ESP_PARTITION_SUBTYPE_DATA_NVS)
-    {
-        nvs_stats_t nvs_stats;
-        esp_err_t err = nvs_get_stats(part->label, &nvs_stats);
-        if (err == ESP_OK)
-        {
-            // NVS doesn't directly give bytes, but we can estimate
-            // Each entry has overhead, so we calculate based on entries
-            // This is approximate - NVS has variable entry sizes
-            uint32_t total_entries = nvs_stats.used_entries + nvs_stats.free_entries;
-            if (total_entries > 0)
-            {
-                // Estimate: used entries / total entries * partition size
-                *used_bytes = (uint32_t)((double)nvs_stats.used_entries / 
-                                        (double)total_entries * part->size);
-                *free_bytes = part->size - *used_bytes;
-            }
-            else
-            {
-                *free_bytes = part->size;
-            }
-            return true;
-        }
-        else
-        {
-            ESP_LOGW(LOG_TAG, "nvs_get_stats() failed for partition '%s': %s (0x%x). Usage stats unavailable.", 
-                     part->label, esp_err_to_name(err), err);
-        }
-    }
-
-    // App partitions - read actual image size from image header
-    if (part->type == ESP_PARTITION_TYPE_APP)
-    {
-        // Read image header to verify it's a valid app image
-        esp_image_header_t image_header;
-        esp_err_t err = esp_flash_read(NULL, &image_header, part->address, sizeof(esp_image_header_t));
-        if (err == ESP_OK && image_header.magic == ESP_IMAGE_HEADER_MAGIC)
-        {
-            // Calculate image size by reading all segment headers sequentially
-            uint32_t image_size = sizeof(esp_image_header_t);
-            uint8_t segment_count = image_header.segment_count;
-            uint32_t current_offset = sizeof(esp_image_header_t);
-            
-            // Read each segment header and sum data lengths
-            for (uint8_t i = 0; i < segment_count; i++)
-            {
-                esp_image_segment_header_t seg_header;
-                err = esp_flash_read(NULL, &seg_header, part->address + current_offset, 
-                                    sizeof(esp_image_segment_header_t));
-                if (err != ESP_OK)
-                
-                // Use PRIx32 for current_offset because it is a uint32_t and must be printed with the correct format
-                // specifier for portability across different platforms/architectures (see inttypes.h).
-                {
-                    ESP_LOGW(LOG_TAG, "esp_flash_read() failed for partition '%s' at offset 0x%" PRIx32 ": %s (0x%x). Using fallback size calculation.", 
-                             part->label, current_offset, esp_err_to_name(err), err);
-                    break;
-                }
-                
-                // Add segment header size
-                image_size += sizeof(esp_image_segment_header_t);
-                
-                // Add segment data length (aligned to 4 bytes)
-                uint32_t data_len = seg_header.data_len;
-                if (data_len % 4 != 0)
-                {
-                    data_len = (data_len + 3) & ~3; // Align to 4 bytes
-                }
-                image_size += data_len;
-                
-                // Move to next segment header
-                current_offset += sizeof(esp_image_segment_header_t) + data_len;
-            }
-            
-            // Add app description size (typically 32 bytes at end of image)
-            // Using constant size since esp_app_desc_t may not be available in all ESP-IDF versions
-            image_size += 32; // sizeof(esp_app_desc_t) is typically 32 bytes
-            
-            // Ensure we don't exceed partition size
-            if (image_size > part->size)
-            {
-                image_size = part->size;
-            }
-            
-            *used_bytes = image_size;
-            *free_bytes = part->size - image_size;
-            return true;
-        }
-        
-        // Fallback: if we can't read the header, assume fully used
-        // This is safer than showing incorrect free space
-        *used_bytes = part->size;
-        *free_bytes = 0;
-        return true;
-    }
-
-    // Other partition types - usage stats not available
-    return false;
 }
 
 /**
@@ -1027,3 +821,5 @@ cJSON *_create_hardware_json(void)
 
     return root;
 }
+
+#endif                      //CONFIG_SYSMON_USE_CJSON_LIBRARY

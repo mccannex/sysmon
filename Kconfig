@@ -28,5 +28,11 @@ menu "SysMon Configuration"
         help
             Control port for the HTTP server (used when multiple servers are present).
 
+    config SYSMON_USE_CJSON_LIBRARY
+        bool "Use CJSON Library"
+        default y
+        help
+            Control whether the CJSON library (which can be resource heavy) is used to create the screen update json returns.
+            (A project with 6 tasks monitored every 2 secs for 30 seconds, generated a json text string of approx 5K but a json object of 60K which is very inefficient).
 endmenu
 

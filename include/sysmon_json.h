@@ -8,6 +8,7 @@
 
 #pragma once
 
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 // ESP-IDF includes
 #include "cJSON.h"
 
@@ -47,3 +48,4 @@ cJSON *_create_telemetry_json(void);
 }
 #endif
 
+#endif              // CONFIG_SYSMON_USE_CJSON_LIBRARY

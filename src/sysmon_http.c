@@ -27,7 +27,12 @@
 #include "sysmon_http.h"
 #include "sysmon.h"
 #include "sysmon_config.h"
+
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 #include "sysmon_json.h"
+#else
+#include "sysmon_json_direct.h"
+#endif
 
 // ESP-IDF includes
 #include "esp_log.h"
@@ -59,6 +64,7 @@ static const static_file_config_t static_file_configs[] =
 };
 
 // JSON endpoint handler configurations
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 static const json_handler_config_t json_handler_configs[] =
 {
     JSON_ENDPOINT_ENTRY("/tasks", _create_tasks_json),
@@ -66,6 +72,15 @@ static const json_handler_config_t json_handler_configs[] =
     JSON_ENDPOINT_ENTRY("/telemetry", _create_telemetry_json),
     JSON_ENDPOINT_ENTRY("/hardware", _create_hardware_json)
 };
+#else
+static const json_handler_config_t json_handler_configs[] =
+{
+    JSON_ENDPOINT_ENTRY("/tasks", _create_tasks_json_direct),
+    JSON_ENDPOINT_ENTRY("/history", _create_history_json_direct),
+    JSON_ENDPOINT_ENTRY("/telemetry", _create_telemetry_json_direct),
+    JSON_ENDPOINT_ENTRY("/hardware", _create_hardware_json_direct)
+};
+#endif
 
 /**
  * @brief Helper function to register a URI handler with error handling.
