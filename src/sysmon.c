@@ -318,8 +318,14 @@ static void _process_deleted_tasks(const bool *tasks_seen)
 static void _calculate_cpu_metrics(UBaseType_t num_returned, uint32_t delta_total,
                                     float *core_usage_0, float *core_usage_1, float *overall_usage)
 {
-    TaskHandle_t idle_handle_0 = xTaskGetIdleTaskHandleForCore(0);
-    TaskHandle_t idle_handle_1 = xTaskGetIdleTaskHandleForCore(1);
+    TaskHandle_t idle_handle_0 = NULL;
+    TaskHandle_t idle_handle_1 = NULL;
+    // Chip information
+    esp_chip_info_t chip_info;
+    esp_chip_info(&chip_info);
+
+    idle_handle_0 = xTaskGetIdleTaskHandleForCore(0);
+    if (chip_info.cores == 2) idle_handle_1 = xTaskGetIdleTaskHandleForCore(1);
     
     uint32_t idle_ticks_0 = 0;
     uint32_t idle_ticks_1 = 0;
@@ -351,15 +357,20 @@ static void _calculate_cpu_metrics(UBaseType_t num_returned, uint32_t delta_tota
         float idle_percent_0 = ((float)delta_idle_0 / (float)delta_total) * 100.0f;
         float idle_percent_1 = ((float)delta_idle_1 / (float)delta_total) * 100.0f;
         *core_usage_0 = 100.0f - idle_percent_0;
-        *core_usage_1 = 100.0f - idle_percent_1;
         
         // Clamp to valid range
         if (*core_usage_0 < 0.0f) { *core_usage_0 = 0.0f; }
         if (*core_usage_0 > 100.0f) { *core_usage_0 = 100.0f; }
-        if (*core_usage_1 < 0.0f) { *core_usage_1 = 0.0f; }
-        if (*core_usage_1 > 100.0f) { *core_usage_1 = 100.0f; }
+        *overall_usage = *core_usage_0;
+        if (chip_info.cores == 2) {
+            *core_usage_1 = 100.0f - idle_percent_1;
+            // Clamp to valid range
+            if (*core_usage_1 < 0.0f) { *core_usage_1 = 0.0f; }
+            if (*core_usage_1 > 100.0f) { *core_usage_1 = 100.0f; }
+            // refactor for 2 cores
+            *overall_usage = (*core_usage_0 + *core_usage_1) * 0.5f;
+        }
     }
-    *overall_usage = (*core_usage_0 + *core_usage_1) * 0.5f;
 }
 
 /**
