@@ -51,16 +51,16 @@ extern esp_err_t http_handle_json_endpoint(httpd_req_t *request);
 // Static file handler configurations
 static const static_file_config_t static_file_configs[] =
 {
-    STATIC_FILE_ENTRY("/", index_html),
+    STATIC_FILE_ENTRY("/", sysmon_index_html),
     STATIC_FILE_ENTRY("/css/sysmon-theme-color-vars.css", sysmon_theme_color_vars_css),
     STATIC_FILE_ENTRY("/css/sysmon-theme-utility-classes.css", sysmon_theme_utility_classes_css),
     STATIC_FILE_ENTRY("/css/sysmon-theme.css", sysmon_theme_css),
-    STATIC_FILE_ENTRY("/js/theme.js", theme_js),
-    STATIC_FILE_ENTRY("/js/config.js", config_js),
-    STATIC_FILE_ENTRY("/js/utils.js", utils_js),
-    STATIC_FILE_ENTRY("/js/charts.js", charts_js),
-    STATIC_FILE_ENTRY("/js/table.js", table_js),
-    STATIC_FILE_ENTRY("/js/app.js", app_js)
+    STATIC_FILE_ENTRY("/js/theme.js", sysmon_theme_js),
+    STATIC_FILE_ENTRY("/js/config.js", sysmon_config_js),
+    STATIC_FILE_ENTRY("/js/utils.js", sysmon_utils_js),
+    STATIC_FILE_ENTRY("/js/charts.js", sysmon_charts_js),
+    STATIC_FILE_ENTRY("/js/table.js", sysmon_table_js),
+    STATIC_FILE_ENTRY("/js/app.js", sysmon_app_js)
 };
 
 // JSON endpoint handler configurations
