@@ -38,13 +38,13 @@ idf_component_register(
 
 # Explicitly embed HTML, CSS, and JS files as TEXT
 # ensures a trailing \0 is present even though we remove it in the HTTP response
-target_add_binary_data(${COMPONENT_LIB} "www/index.html" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/sysmon_index.html" TEXT)
 target_add_binary_data(${COMPONENT_LIB} "www/css/sysmon-theme-color-vars.css" TEXT)
 target_add_binary_data(${COMPONENT_LIB} "www/css/sysmon-theme-utility-classes.css" TEXT)
 target_add_binary_data(${COMPONENT_LIB} "www/css/sysmon-theme.css" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/theme.js" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/config.js" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/utils.js" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/charts.js" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/table.js" TEXT)
-target_add_binary_data(${COMPONENT_LIB} "www/js/app.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_theme.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_config.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_utils.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_charts.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_table.js" TEXT)
+target_add_binary_data(${COMPONENT_LIB} "www/js/sysmon_app.js" TEXT)

@@ -55,7 +55,9 @@ static esp_err_t  _send_response(httpd_req_t *request, char * chunk, char * port
     if ((strlen(chunk) + strlen (portion)) >= SIZE_CHUNK_BUFFER)
     {
         ESP_LOGD(LOG_TAG,"Sending chunk - %s",chunk);
-        result = httpd_resp_sendstr_chunk (request, chunk);
+        // portion may be >= SIZE_CHUNK_BUFFER and strlen(chunk) == 0 because previous _send_response caused chunk to be sent
+        // sending a 0 length string closes httpd_resp_sendstr_chunk maybe prematurely 
+        if (strlen(chunk) != 0) result = httpd_resp_sendstr_chunk (request, chunk);
         chunk[0] = 0;
     }
     if (strlen(portion) >= SIZE_CHUNK_BUFFER){
