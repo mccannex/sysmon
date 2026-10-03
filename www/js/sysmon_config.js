@@ -145,6 +145,7 @@ const MATERIAL_ICONS = {
 
 // System task descriptions for hover tooltips
 const SYSTEM_TASKS = {
+  'IDLE'     : 'Idle task for Single. Runs when Single core has no other tasks. Handles watchdog feeding and power management hooks.',
   'IDLE0'    : 'Idle task for Core 0. Runs when Core 0 has no other tasks. Handles watchdog feeding and power management hooks.',
   'IDLE1'    : 'Idle task for Core 1. Runs when Core 1 has no other tasks. Similar to IDLE0 but for the second core.',
   'tiT'      : 'TCP/IP stack task (LwIP). Main task of the LwIP TCP/IP stack. Processes TCP/IP packets and network protocol handling.',

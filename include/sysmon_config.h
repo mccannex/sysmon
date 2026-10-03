@@ -9,11 +9,16 @@
 
 #pragma once
 
-// ESP-IDF includes
-#include "cJSON.h"
-
 // System includes
-#include <stdint.h>
+#include <stdint.h>                 // this includes sdkconfig.h which defines CONFIG..... defines
+
+// ESP-IDF includes
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
+#include "cJSON.h"
+#endif              // CONFIG_SYSMON_USE_CJSON_LIBRARY
+#include "esp_err.h"
+#include "esp_log.h"
+#include "esp_http_server.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +34,7 @@ typedef struct
     const uint8_t *end;
 } static_file_config_t;
 
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 /**
  * @brief Configuration structure for JSON endpoint handlers.
  */
@@ -37,6 +43,16 @@ typedef struct
     const char *uri;
     cJSON *(*create_json)(void);
 } json_handler_config_t;
+#else
+/**
+ * @brief Configuration structure for JSON endpoint handlers not using cJSON.
+ */
+typedef struct
+{
+    const char *uri;
+   esp_err_t (*create_json)(httpd_req_t *request);
+} json_handler_config_t;
+#endif              // CONFIG_SYSMON_USE_CJSON_LIBRARY
 
 /**
  * @brief Macro to simplify binary file entry configuration.

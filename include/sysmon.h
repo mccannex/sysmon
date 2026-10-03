@@ -51,26 +51,26 @@ extern "C" {
 
 // Strong reference to the actual embedded symbols present in your build
 // Note that ESP IDF strips the directory names from the final symbol name, no subfolders
-extern const uint8_t _binary_index_html_start[];
-extern const uint8_t _binary_index_html_end[];
+extern const uint8_t _binary_sysmon_index_html_start[];
+extern const uint8_t _binary_sysmon_index_html_end[];
 extern const uint8_t _binary_sysmon_theme_color_vars_css_start[];
 extern const uint8_t _binary_sysmon_theme_color_vars_css_end[];
 extern const uint8_t _binary_sysmon_theme_utility_classes_css_start[];
 extern const uint8_t _binary_sysmon_theme_utility_classes_css_end[];
 extern const uint8_t _binary_sysmon_theme_css_start[];
 extern const uint8_t _binary_sysmon_theme_css_end[];
-extern const uint8_t _binary_config_js_start[];
-extern const uint8_t _binary_config_js_end[];
-extern const uint8_t _binary_theme_js_start[];
-extern const uint8_t _binary_theme_js_end[];
-extern const uint8_t _binary_utils_js_start[];
-extern const uint8_t _binary_utils_js_end[];
-extern const uint8_t _binary_charts_js_start[];
-extern const uint8_t _binary_charts_js_end[];
-extern const uint8_t _binary_table_js_start[];
-extern const uint8_t _binary_table_js_end[];
-extern const uint8_t _binary_app_js_start[];
-extern const uint8_t _binary_app_js_end[];
+extern const uint8_t _binary_sysmon_config_js_start[];
+extern const uint8_t _binary_sysmon_config_js_end[];
+extern const uint8_t _binary_sysmon_theme_js_start[];
+extern const uint8_t _binary_sysmon_theme_js_end[];
+extern const uint8_t _binary_sysmon_utils_js_start[];
+extern const uint8_t _binary_sysmon_utils_js_end[];
+extern const uint8_t _binary_sysmon_charts_js_start[];
+extern const uint8_t _binary_sysmon_charts_js_end[];
+extern const uint8_t _binary_sysmon_table_js_start[];
+extern const uint8_t _binary_sysmon_table_js_end[];
+extern const uint8_t _binary_sysmon_app_js_start[];
+extern const uint8_t _binary_sysmon_app_js_end[];
 
 /**
  * @brief Stores usage samples and statistics for a single tracked FreeRTOS task.

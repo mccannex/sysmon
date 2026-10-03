@@ -13,7 +13,11 @@ tags:
   - "stack-monitoring"
 dependencies:
   idf:
-    version: ">=4.4"
+    version: ">=5.0"
+
+  espressif/cjson: 
+    version: ">=1.7.19"
+
 files:
   exclude:
     - "sysmon-demo.mp4"

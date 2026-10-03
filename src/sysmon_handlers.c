@@ -6,6 +6,10 @@
  * JSON endpoints in the sysmon HTTP server.
  */
 
+// System includes
+#include <stdlib.h>
+#include <string.h>
+
 // Project-specific includes
 #include "sysmon_config.h"
 #include "sysmon_json.h"
@@ -15,14 +19,14 @@
 // ESP-IDF includes
 #include "esp_log.h"
 #include "esp_http_server.h"
-#include "cJSON.h"
 
-// System includes
-#include <stdlib.h>
-#include <string.h>
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
+#include "cJSON.h"
+#endif
 
 // Logger tag for this module
 static const char *LOG_TAG = "sysmon_handlers";
+
 
 /**
  * @brief Handler function for static files (internal use only).
@@ -68,14 +72,41 @@ esp_err_t http_handle_static_file(httpd_req_t *request)
     return httpd_resp_send(request, (const char *)start, (ssize_t)len);
 }
 
+#if defined (CONFIG_SYSMON_USE_CJSON_LIBRARY)
 /**
  * @brief Handler function for JSON endpoints (internal use only).
  *
  * @param request HTTP request object.
  * @return ESP_OK on success, HTTP 500 on JSON build failure.
  */
+/**
+ * The logging of ram used when configured for:
+ * 1. 6 tasks being monitors for stack
+ * 2. 50 samples total - 2 secs apart
+ * 3. system tasks selected for cpu usage
+ * 
+E (232310) sysmon_handlers: create json_root for /history used Free: 50816 Largest block change: 32768
+E (232350) sysmon_handlers: create json_string for /history used Free: 5724 Largest block change: 8192
+E (233110) sysmon_handlers: create json_root for /telemetry used Free: 5268 Largest block change: 0
+E (233120) sysmon_handlers: create json_string for /telemetry used Free: 1668 Largest block change: 0
+E (235110) sysmon_handlers: create json_root for /telemetry used Free: 5456 Largest block change: 0
+E (235120) sysmon_handlers: create json_string for /telemetry used Free: 1672 Largest block change: 0
+E (236810) sysmon_handlers: create json_root for /tasks used Free: 6124 Largest block change: 0
+E (236820) sysmon_handlers: create json_string for /tasks used Free: 1928 Largest block change: 0
+E (237120) sysmon_handlers: create json_root for /telemetry used Free: 5456 Largest block change: 0
+E (237120) sysmon_handlers: create json_string for /telemetry used Free: 1668 Largest block change: 0
+
+This is very high heap usage.
+The heap usage is high because a json object is created for all the data and that is then printed.
+The biggest consumer of memory being the creation of json_root
+ */
 esp_err_t http_handle_json_endpoint(httpd_req_t *request)
 {
+    size_t preActionUsable;
+    size_t postActionUsable;
+    size_t preActionLargest;
+    size_t postActionLargest;
+
     // Get config from user_ctx
     const json_handler_config_t *config = (const json_handler_config_t *)request->user_ctx;
     if (config == NULL || config->create_json == NULL)
@@ -84,12 +115,22 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
         return httpd_resp_send_500(request);
     }
 
+    preActionUsable = esp_get_free_heap_size();
+    preActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+
     cJSON *json_root = config->create_json();
     if (json_root == NULL)
     {
         ESP_LOGE(LOG_TAG, "Failed to create JSON for %s", config->uri);
         return httpd_resp_send_500(request);
     }
+
+    postActionUsable = esp_get_free_heap_size();
+    postActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+    ESP_LOGI(LOG_TAG, "create json_root for %s used: %d Largest block change: %d", request->uri, (preActionUsable - postActionUsable), (preActionLargest - postActionLargest));
+
+    preActionUsable = esp_get_free_heap_size();
+    preActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
 
     // Serialize JSON to string
     char *json_string = cJSON_Print(json_root);
@@ -99,6 +140,9 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
         JSON_CLEANUP(json_root);
         return httpd_resp_send_500(request);
     }
+    postActionUsable = esp_get_free_heap_size();
+    postActionLargest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+    ESP_LOGI(LOG_TAG, "create json_string for %s used: %d Largest block change: %d",  request->uri, (preActionUsable - postActionUsable), (preActionLargest - postActionLargest));
 
     // Send JSON response
     httpd_resp_set_type(request, "application/json; charset=utf-8");
@@ -120,4 +164,24 @@ esp_err_t http_handle_json_endpoint(httpd_req_t *request)
     cJSON_Delete(json_root);
     return result;
 }
+#else
+esp_err_t http_handle_json_endpoint(httpd_req_t *request)
+{
+    // Get config from user_ctx
+    const json_handler_config_t *config = (const json_handler_config_t *)request->user_ctx;
+    if (config == NULL || config->create_json == NULL)
+    {
+        ESP_LOGE(LOG_TAG, "JSON handler config is NULL");
+        return httpd_resp_send_500(request);
+    }
 
+    esp_err_t result = config->create_json(request);
+    if (result != ESP_OK)
+    {
+        ESP_LOGE(LOG_TAG, "Failed to create JSON for %s", config->uri);
+        return httpd_resp_send_500(request);
+    }
+
+    return ESP_OK;
+}
+#endif
